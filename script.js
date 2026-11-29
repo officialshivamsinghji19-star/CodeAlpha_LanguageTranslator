@@ -55,7 +55,7 @@ async function translate(){
       $("#detected").textContent="Detected: "+by(code)[1];
     }else $("#detected").textContent="";
     last={q,out:t,from:code};
-    out.textContent=t;
+    out.textContent=t;out.classList.remove("pop");void out.offsetWidth;out.classList.add("pop");
     $("#trust").hidden=false;
     saveHist(q,t,by(code)[1],by(tgt.value)[1]);
   }catch(e){
@@ -87,12 +87,31 @@ function speak(text,lang){
 $("#listen").onclick=()=>speak(last.out,by(tgt.value)[2]);
 $("#listenSrc").onclick=()=>speak(inp.value.trim(),by(src.value==="auto"?last.from:src.value)[2]);
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-$("#mic").onclick=()=>{
-  if(!SR)return toast("Voice input works in Chrome or Edge",true);
-  const r=new SR();r.lang=by(src.value==="auto"?"en":src.value)[2];
-  r.onresult=e=>{inp.value=e.results[0][0].transcript.slice(0,500);$("#count").textContent=inp.value.length+" / 500";translate()};
-  r.onerror=()=>toast("Couldn't hear you. Allow the microphone and retry.",true);
-  r.start();
+let rec=null; // mic: dobara dabane par band ho jata hai
+const say=(m,err)=>{$("#detected").textContent=m;if(err)toast(m,true)}; // status input box ke upar dikhta hai
+$("#mic").onclick=async()=>{
+  if(!SR)return say("Voice input works in Chrome or Edge only",true);
+  if(rec){rec.stop();return}
+  const b=$("#mic");
+  // pehle mic permission maango, taaki Chrome ka Allow popup aaye aur asli error pata chale
+  try{const st=await navigator.mediaDevices.getUserMedia({audio:true});st.getTracks().forEach(t=>t.stop())}
+  catch(err){console.log("mic error:",err);return say(err.name==="NotFoundError"?"No microphone found. Plug one in or check Windows sound settings.":"Mic is blocked. Click the lock icon in the address bar, allow Microphone, then reload.",true)}
+  rec=new SR();rec.lang=by(src.value==="auto"?"en":src.value)[2];rec.interimResults=true;
+  rec.onstart=()=>{b.classList.add("live");say("Starting mic…")};
+  rec.onaudiostart=()=>say("Mic is on. Speak now…");
+  rec.onspeechstart=()=>say("Hearing you…");
+  rec.onresult=e=>{
+    let t="";for(const r of e.results)t+=r[0].transcript;
+    inp.value=t.slice(0,500);$("#count").textContent=inp.value.length+" / 500";
+    clearTimeout(deb);deb=setTimeout(translate,500);
+  };
+  rec.onerror=e=>{
+    console.log("speech error:",e.error);
+    const msg={"not-allowed":"Mic is blocked. Allow Microphone in the address bar.","service-not-allowed":"Mic is blocked. Allow Microphone in the address bar.","no-speech":"Didn't hear anything. Check your mic and try again.","audio-capture":"No microphone found.","network":"Voice input needs an internet connection."};
+    say(msg[e.error]||"Mic error: "+e.error,true);
+  };
+  rec.onend=()=>{b.classList.remove("live");rec=null;if(/^(Mic is on|Hearing|Starting)/.test($("#detected").textContent))$("#detected").textContent=""};
+  try{rec.start()}catch(err){rec=null;say("Couldn't start the mic: "+err.message,true)}
 };
 
 // ---- Trust check: translate back and compare ----
